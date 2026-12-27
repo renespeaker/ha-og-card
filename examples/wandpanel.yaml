@@ -1,0 +1,19 @@
+# Beispiel: Obergeschoss-Ansicht fürs Wall Panel (1280 × 1024).
+# Waschmaschine und Trockner findet die Karte selbst (Integration Home Connect).
+type: panel
+title: Obergeschoss
+path: obergeschoss
+icon: mdi:washing-machine
+cards:
+  - type: custom:ha-og-card
+    theme: auto
+    rooms:                      # Licht und Rollos je Raum; ein Raum ohne beides erscheint gestrichelt
+      - name: Kind 1
+        light: switch.kind_1    # light.* oder switch.*, auch als Liste
+        cover: cover.kind_1     # cover.*, auch als Liste
+      - name: Kind 2
+      - name: Flur
+        light: light.flur
+      - name: Eltern
+        cover: [cover.eltern_links, cover.eltern_rechts]
+      - name: Bad
