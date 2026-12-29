@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findDevices, phase, idos, roomState, overview, startData, cleanOptions } from '../src/logic.js';
+import { findDevices, phase, noData, idos, roomState, overview, startData, cleanOptions } from '../src/logic.js';
 import { scene, NOW, ROOMS_NOW, ROOMS_LATER } from './fixture.mjs';
 
 const view = (name, rooms = []) => { const h = scene(name); const d = findDevices(h, {}); return { h, d, ov: overview(d, h.states, NOW, rooms) }; };
@@ -38,6 +38,17 @@ test('Kopfzeile: Waschmaschine ohne Verbindung', () => {
   assert.equal(phase(h.states, d.washer.roles), 'offline');
   assert.equal(ov.title, 'Keine Wäsche läuft');
   assert.doesNotMatch(ov.sub, /nachfüllen/);
+});
+
+test('Waschmaschine ohne Daten: nicht behaupten, dass nichts läuft', () => {
+  const { h, d, ov } = view('stumm');
+  assert.equal(d.washer.roles.connected, 'binary_sensor.waschmaschine_konnektivitat');
+  assert.equal(noData(h.states, d.washer.roles), true);
+  assert.equal(ov.title, 'Keine Wäsche gemeldet');
+  assert.match(ov.sub, /Waschmaschine meldet sich nicht/);
+  const aus = view('aus');
+  assert.equal(noData(aus.h.states, aus.d.washer.roles), false);
+  assert.doesNotMatch(aus.ov.sub, /meldet sich nicht/);
 });
 
 test('Fehler geht vor', () => {

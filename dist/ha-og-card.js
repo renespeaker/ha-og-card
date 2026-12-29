@@ -75,7 +75,9 @@ function findDevices(hass, config = {}) {
   const used = new Set();
   const make = (kind, id, extra) => {
     const dev = devices[id] || {};
-    const roles = { ...mapRoles(byDev[id] || []), ...((extra && extra.entities) || {}) };
+    // Die Konnektivität hat keinen eigenen translation_key, nur die Geräteklasse.
+    const conn = (byDev[id] || []).find((e) => ((((hass.states || {})[e.entity_id] || {}).attributes) || {}).device_class === 'connectivity');
+    const roles = { ...mapRoles(byDev[id] || []), ...(conn ? { connected: conn.entity_id } : {}), ...((extra && extra.entities) || {}) };
     found[kind] = { kind, device_id: id, name: (extra && extra.name) || dev.name_by_user || dev.name || KIND_NAMES[kind], roles };
     used.add(id);
   };
@@ -119,6 +121,8 @@ function phase(states, roles) {
   if (pw === 'off' || op === 'inactive') return 'aus';
   return 'bereit';
 }
+/** Ohne Verbindung und Home Assistant weiß nicht, warum: Das Gerät kann trotzdem laufen (home-assistant/core#196882). */
+const noData = (states, roles) => phase(states, roles) === 'offline' && val(states, roles.connected) !== 'off';
 const PHASE_WORD = { offline: 'Offline', laeuft: 'Läuft', pause: 'Pause', start: 'Startet später', aktion: 'Bitte ansehen', fertig: 'Fertig', fehler: 'Fehler', aus: 'Aus', bereit: 'Bereit' };
 const isActive = (p) => ['laeuft', 'pause', 'start', 'aktion'].includes(p);
 
@@ -200,6 +204,7 @@ function overview(devs, states, now, rooms = []) {
   });
   const by = (k) => items.find((x) => x.kind === k);
   const runs = items.filter((x) => isActive(x.phase));
+  const silent = items.filter((x) => noData(states, devs[x.kind].roles));
   const alarm = items.find((x) => x.phase === 'fehler' || x.phase === 'aktion');
   const done = items.filter((x) => x.phase === 'fertig');
   const sub = [];
@@ -215,14 +220,15 @@ function overview(devs, states, now, rooms = []) {
     level = 'done';
     title = `${done.map((x) => x.name).join(' und ')} fertig`;
     const dryer = by('dryer');
-    if (done.length === 1 && done[0].kind === 'washer' && dryer && ['aus', 'bereit', 'offline'].includes(dryer.phase)) sub.push('Trockner ist frei');
+    if (done.length === 1 && done[0].kind === 'washer' && dryer && ['aus', 'bereit'].includes(dryer.phase)) sub.push('Trockner ist frei');
   } else if (runs.length) {
     lead = runs[0];
     level = lead.kind;
     title = `${lead.name} ${{ laeuft: 'läuft', pause: 'pausiert', start: 'startet später' }[lead.phase]}${lead.left !== null && lead.phase === 'laeuft' ? ` · noch ${duration(lead.left)}` : ''}`;
   } else {
-    title = items.length ? 'Keine Wäsche läuft' : 'Obergeschoss';
+    title = !items.length ? 'Obergeschoss' : silent.length ? 'Keine Wäsche gemeldet' : 'Keine Wäsche läuft';
   }
+  for (const x of silent) sub.push(`${x.name} meldet sich nicht`);
   for (const x of runs) if (x !== lead) sub.push(about(x));
   if (lead) for (const x of done) sub.push(`${x.name} fertig`);
   const lows = devs.washer ? idos(states, devs.washer.roles).filter((f) => f.low).map((f) => f.name) : [];
@@ -286,7 +292,7 @@ function cleanOptions(opts) {
 const shortLabel = (t) => String(t || '').replace(/\s*Kleidung$/i, '').replace(/ perfect$/i, '');
 
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 
@@ -351,7 +357,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .chip span{overflow:hidden;text-overflow:ellipsis}
 .chip.c{justify-content:center}
 .chip.on{background:var(--text);color:var(--card)}
-.chip.on.good{background:var(--good);color:#fff}
+.chip.on.good{background:var(--good);color:var(--card)}
 .chip[disabled]{opacity:.55;cursor:default}
 .note{font-size:12px;color:var(--muted);margin-top:8px}
 .list{margin-top:auto}
@@ -646,13 +652,13 @@ class HaOgCard extends HTMLElement {
     return `<span class="pill ${cls}">${cls ? '<span class="dot"></span>' : ''}${p === 'offline' ? 'Nicht verbunden' : PHASE_WORD[p]}</span>`;
   }
 
-  _powerRow(id) {
+  _powerRow(id, silent) {
     if (!id) return '';
     const on = this._shown(id);
     const wait = this._waiting(id);
     const off = ['unavailable', 'unknown', null].includes(val(this._hass.states, id));
     const since = this._since(id);
-    const sub = wait ? (on ? 'schaltet ein …' : 'schaltet aus …') : off ? 'aus oder ohne WLAN, am Gerät einschalten' : `${on ? 'an' : 'aus'}${since ? ` seit ${since}` : ''}`;
+    const sub = wait ? (on ? 'schaltet ein …' : 'schaltet aus …') : off ? (silent ? 'unbekannt' : 'aus oder ohne WLAN, am Gerät einschalten') : `${on ? 'an' : 'aus'}${since ? ` seit ${since}` : ''}`;
     return `<div class="it"><div class="ic ${on ? 'good' : ''}">${ic('power')}</div><div><div class="n">Strom</div><div class="s">${esc(sub)}</div></div>
       <button class="tg ${on ? 'on good' : ''} ${wait ? 'wait' : ''}" data-act="toggle" data-id="${id}" ${off ? 'disabled' : ''} aria-label="Strom"></button></div>`;
   }
@@ -703,9 +709,13 @@ class HaOgCard extends HTMLElement {
     const left = minutesLeft(fin, now);
     const tone = TONE[kind];
     const offline = p === 'offline';
+    const silent = noData(s, r);
+    const canReload = offline && r.state && (this._hass.user || {}).is_admin !== false;
+    const reloading = Date.now() < (this._reloadUntil || 0);
     const prog = this._label(r.active_program) || this._label(r.selected_program);
     const ok = this._remoteOk(d);
-    const line = offline ? 'Meldet sich, sobald sie eingeschaltet ist'.replace('sie', kind === 'dryer' ? 'er' : 'sie')
+    const line = silent ? `Home Assistant bekommt nichts vom Gerät, es kann trotzdem laufen.${canReload ? '' : ' Integration Home Connect neu laden.'}`
+      : offline ? `Meldet sich, sobald ${kind === 'dryer' ? 'er' : 'sie'} eingeschaltet ist`
       : fin ? `fertig um <b class="num">${hhmm(fin)}</b>`
         : p === 'fertig' ? `fertig seit <b class="num">${this._since(r.state)}</b>`
           : act ? PHASE_WORD[p] : ok ? 'kann vom Panel gestartet werden' : 'Fernstart am Gerät einschalten, dann geht Starten von hier';
@@ -730,10 +740,11 @@ class HaOgCard extends HTMLElement {
     const armed = this._armed && this._armed.id === r.stop && Date.now() < this._armed.until;
     return `<div class="c dev">
       <h3>${esc(d.name)}<span class="r">${this._pill(p, tone)}</span></h3>
-      <div class="top">${this._powerRow(r.power)}</div>
+      <div class="top">${this._powerRow(r.power, silent)}</div>
       <div class="hero">${this._drum(p, pr, left, tone)}
-        <div class="r"><div class="k">${offline ? 'Zustand' : act || p === 'fertig' ? 'Programm' : 'Ausgewählt'}</div><div class="big">${esc(offline ? 'Vermutlich aus' : prog || 'keins')}</div>
+        <div class="r"><div class="k">${offline ? 'Zustand' : act || p === 'fertig' ? 'Programm' : 'Ausgewählt'}</div><div class="big">${esc(silent ? 'Keine Daten' : offline ? 'Nicht verbunden' : prog || 'keins')}</div>
           <div class="fz">${line}</div>${more ? `<div class="k" style="margin-top:4px">${more}</div>` : ''}
+          ${canReload ? `<div class="row"><button class="btn" data-act="reload" data-id="${r.state}" ${reloading ? 'disabled' : ''}>${ic('spin')}${reloading ? 'Verbindet neu …' : 'Neu verbinden'}</button></div>` : ''}
           ${act ? `<div class="row">
             ${r.pause && p === 'laeuft' ? `<button class="btn dark" data-act="press" data-id="${r.pause}">${ic('pause')}Pause</button>` : ''}
             ${r.resume && p === 'pause' ? `<button class="btn dark" data-act="press" data-id="${r.resume}">${ic('play')}Weiter</button>` : ''}
@@ -878,6 +889,12 @@ class HaOgCard extends HTMLElement {
       }
       this._armed = null;
       this._call('button', 'press', { entity_id: id }, 'Gesendet, das Gerät reagiert in ein paar Sekunden');
+    } else if (a === 'reload') {
+      // Lädt die ganze Integration Home Connect neu; die Werte kommen nach einigen Sekunden zurück.
+      this._reloadUntil = Date.now() + 30000;
+      this._queue();
+      setTimeout(() => this._queue(), 30100);
+      this._call('homeassistant', 'reload_config_entry', { entity_id: id }, 'Home Connect wird neu geladen, das dauert etwa eine Minute').then((ok) => { if (!ok) { this._reloadUntil = 0; this._queue(); } });
     } else if (a === 'light') {
       const z = roomState(s, this._config.rooms[el.dataset.room]);
       this._switchLights(z.lights, !z.lights.some((x) => this._shown(x)));

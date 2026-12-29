@@ -8,7 +8,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const card = readFileSync('dist/ha-og-card.js', 'utf8');
 const dir = process.env.OUT || 'docs';
 const shots = [['vorschau', 'laeuft', false, ROOMS_LATER], ['vorschau-dunkel', 'laeuft', true, ROOMS_LATER], ['vorschau-fenster', 'fertig', false, ROOMS_LATER, 'washer']];
-if (process.env.OUT) shots.push(['heute', 'laeuft', false, ROOMS_NOW], ['aus', 'aus', false, ROOMS_NOW], ['aus-dunkel', 'aus', true, ROOMS_NOW], ['fertig', 'fertig', false, ROOMS_NOW], ['ohne-raeume', 'laeuft', false, []], ['fenster-trockner', 'aus', true, ROOMS_NOW, 'dryer']);
+if (process.env.OUT) shots.push(['heute', 'laeuft', false, ROOMS_NOW], ['aus', 'aus', false, ROOMS_NOW], ['stumm', 'stumm', true, ROOMS_NOW], ['aus-dunkel', 'aus', true, ROOMS_NOW], ['fertig', 'fertig', false, ROOMS_NOW], ['ohne-raeume', 'laeuft', false, []], ['fenster-trockner', 'aus', true, ROOMS_NOW, 'dryer']);
 const browser = await chromium.launch();
 await Promise.all(shots.map(async ([name, sc, dark, rooms, pop]) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 1024 }, deviceScaleFactor: 2, timezoneId: 'Europe/Berlin', locale: 'de-DE' });
@@ -45,6 +45,11 @@ await Promise.all(shots.map(async ([name, sc, dark, rooms, pop]) => {
     assert.equal(calls[2][2].entity_id.length, 5);
     assert.deepEqual(calls[4], ['button', 'press', { entity_id: 'button.trockner_programm_stoppen' }]);
     console.log('Bedienung ok');
+  }
+  if (name === 'stumm') {
+    await page.click('[data-act="reload"]');
+    assert.deepEqual((await page.evaluate(() => window.calls))[0], ['homeassistant', 'reload_config_entry', { entity_id: 'sensor.waschmaschine_betriebszustand' }]);
+    console.log('Neu verbinden ok');
   }
   if (process.env.OUT && name === 'vorschau-fenster') {
     await page.click('.pop [data-opt$="_auto_40"]');

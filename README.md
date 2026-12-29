@@ -20,7 +20,7 @@ Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.md](docs/d
 - **Bedienen:** Strom, Stopp (fragt einmal nach), Weiter. Antippen eines Programms öffnet das Fenster mit allen Einstellungen und „Fertig um“; erst „Starten“ startet das Gerät. Bei einem anderen Programm gelten dessen Vorgaben, solange nichts gewählt ist.
 - **Licht und Rollos:** eine Kachel je Raum, dazu „Alle Lichter aus“ und „Alle Rollos auf/zu“.
 
-Starten geht nur, wenn am Gerät **Fernstart** eingeschaltet ist. Ein ausgeschaltetes Gerät ist für Home Connect oft nicht erreichbar; die Karte zeigt dann „Nicht verbunden“.
+Starten geht nur, wenn am Gerät **Fernstart** eingeschaltet ist. Ein ausgeschaltetes Gerät ist für Home Connect oft nicht erreichbar; die Karte zeigt dann „Nicht verbunden“. Läuft das Gerät und die Karte zeigt trotzdem „Keine Daten“, lädt **Neu verbinden** die Integration Home Connect neu (nur für Benutzer mit Administratorrechten; bekannter Fehler [home-assistant/core#196882](https://github.com/home-assistant/core/issues/196882)).
 
 ## Einbau über HACS
 
