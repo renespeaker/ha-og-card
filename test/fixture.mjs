@@ -29,7 +29,8 @@ export const ROOMS_LATER = [
   { name: 'Bad', light: 'light.bad', cover: 'cover.bad' },
 ];
 
-/** laeuft | fertig | aus (Waschmaschine offline, Trockner bereit, wie im Alltag) */
+/** stumm = wie aus, aber auch die Konnektivität fehlt (Gerät kann laufen).
+ * laeuft | fertig | aus (Waschmaschine offline, Trockner bereit, wie im Alltag) */
 export function scene(name = 'laeuft') {
   const entities = {};
   const states = {};
@@ -37,7 +38,7 @@ export function scene(name = 'laeuft') {
     entities[id] = { entity_id: id, device_id: dev, platform: 'home_connect', translation_key: key };
     states[id] = { entity_id: id, state: String(state), attributes, last_changed: at(changed), last_updated: at(changed) };
   };
-  const off = name === 'aus';
+  const off = name === 'aus' || name === 'stumm';
   const run = name === 'laeuft';
   const w = (v) => (off ? 'unavailable' : v);
   add('wm', 'switch.waschmaschine_power', 'power', w('on'), {}, -72);
@@ -57,6 +58,8 @@ export function scene(name = 'laeuft') {
   add('wm', 'binary_sensor.waschmaschine_fernstart', 'remote_start', w('on'));
   add('wm', 'button.waschmaschine_programm_fortsetzen', 'resume_program', w('unknown'));
   add('wm', 'button.waschmaschine_programm_stoppen', 'stop_program', w('unknown'));
+
+  add('wm', 'binary_sensor.waschmaschine_konnektivitat', undefined, name === 'stumm' ? 'unavailable' : off ? 'off' : 'on', { device_class: 'connectivity' });
 
   add('tr', 'switch.trockner_power', 'power', 'on', {}, -40);
   add('tr', 'sensor.trockner_betriebszustand', 'operation_state', run ? 'run' : 'ready', {}, -31);
